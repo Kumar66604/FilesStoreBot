@@ -51,7 +51,7 @@ class Settings:
             db_name=os.environ.get("DB_NAME", "filestore"),
             db_channel=int(os.environ.get("DB_CHANNEL", "0")),
             admins=_env_int_list("ADMINS"),
-            auto_delete_seconds=int(os.environ.get("AUTO_DEL", "300")),
+            auto_delete_seconds=int(os.environ.get("AUTO_DEL", "1200")),
             protect_content=_env_bool("PROTECT", True),
             port=int(os.environ.get("PORT", "10000")),
             free_files=int(os.environ.get("FREE_FILES", "3")),
