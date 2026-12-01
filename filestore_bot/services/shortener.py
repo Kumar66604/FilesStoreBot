@@ -4,7 +4,7 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 from secrets import token_urlsafe
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 
@@ -33,6 +33,7 @@ class ShortenerService:
             "enabled": document.get("enabled", False) if document else False,
             "hours": max(1, int(document.get("hours", 6))) if document else 6,
             "api_key": document.get("api_key", "") if document else "",
+            "help_url": document.get("help_url", "") if document else "",
         }
 
     async def set_enabled(self, enabled: bool) -> None:
@@ -50,6 +51,14 @@ class ShortenerService:
             raise ValueError("Verification hours must be between 1 and 8760.")
         await self._app_settings.update_one(
             {"_id": "shortener"}, {"$set": {"hours": hours}}, upsert=True
+        )
+
+    async def set_help_url(self, help_url: str) -> None:
+        parsed = urlparse(help_url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise ValueError("Help link must be a complete HTTPS URL.")
+        await self._app_settings.update_one(
+            {"_id": "shortener"}, {"$set": {"help_url": help_url}}, upsert=True
         )
 
     async def has_valid_verification(self, user_id: int) -> bool:

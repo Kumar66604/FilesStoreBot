@@ -101,12 +101,15 @@ def register_user_handlers(
                         except Exception:
                             pass
                 else:
+                    buttons = [InlineKeyboardButton("Verify access", url=verification_url)]
+                    help_url = short_config.get("help_url", "")
+                    keyboard = [buttons]
+                    if help_url:
+                        keyboard.append([InlineKeyboardButton("How to verify", url=help_url)])
                     await message.reply(
                         "Please bypass the shortener link to continue. After verification, "
                         "open the original file link again.",
-                        reply_markup=InlineKeyboardMarkup(
-                            [[InlineKeyboardButton("Verify access", url=verification_url)]]
-                        ),
+                        reply_markup=InlineKeyboardMarkup(keyboard),
                     )
                     return
         sent = await files.deliver(client, settings.db_channel, message.chat.id, first, last)

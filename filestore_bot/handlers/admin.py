@@ -69,6 +69,12 @@ def _admin_help_text(section: str) -> str:
             "/listpacks\nView all plans.\n\n"
             "/delpack ID\nRemove a plan. At least one plan must remain.\n\n"
             "/submode on|off|status\nControl subscription enforcement."
+            "\n\nShortener verification\n"
+            "/shortmode on|off|status\nToggle VPLINK verification.\n\n"
+            "/shortapi API_KEY\nSet the VPLINK API key.\n\n"
+            "/shorttime HOURS\nSet verification duration.\n\n"
+            "/shorthelp POST_LINK\nSet the How to verify button link.\n\n"
+            "/shorthelp status\nView the configured help link."
         ),
         "upi": (
             "UPI payments\n\n"
@@ -375,6 +381,21 @@ def register_admin_handlers(
             return
         await message.reply(f"Shortener verification duration set to {hours} hour(s).")
 
+    @app.on_message(filters.command("shorthelp") & filters.private & admin_only)
+    async def shortener_help_handler(_client: Client, message) -> None:
+        if len(message.command) < 2 or message.command[1].lower() == "status":
+            config = await shortener.get_config()
+            await message.reply(
+                f"How to verify link: {config['help_url'] or 'not configured'}"
+            )
+            return
+        try:
+            await shortener.set_help_url(message.command[1].strip())
+        except ValueError as error:
+            await message.reply(str(error))
+            return
+        await message.reply("How to verify button link saved.")
+
     @app.on_message(filters.command("addforce") & filters.private & admin_only)
     async def add_force_handler(client: Client, message) -> None:
         if len(message.command) < 3:
@@ -553,6 +574,7 @@ def register_admin_handlers(
                 "shortmode",
                 "shortapi",
                 "shorttime",
+                "shorthelp",
                 "addforce",
                 "listforce",
                 "delforce",
