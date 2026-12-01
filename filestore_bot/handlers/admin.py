@@ -1,5 +1,9 @@
 """Admin-only upload and batch-link handlers."""
 
+import asyncio
+import time
+from datetime import datetime, timezone
+
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -93,6 +97,57 @@ def register_admin_handlers(
     force_subscriptions: ForceSubscriptionService,
 ) -> None:
     admin_only = filters.user(settings.admins)
+    started_at = time.monotonic()
+
+    async def _count(collection, *args, **kwargs) -> int | str:
+        try:
+            return await collection.count_documents(*args, **kwargs)
+        except Exception as error:
+            return f"unavailable ({type(error).__name__})"
+
+    @app.on_message(filters.command("status") & filters.private & admin_only)
+    async def status_handler(client: Client, message) -> None:
+        """Show operational details to configured admins only."""
+        bot = await client.get_me()
+        now = datetime.now(timezone.utc)
+        uptime_seconds = int(time.monotonic() - started_at)
+        days, remainder = divmod(uptime_seconds, 86400)
+        hours, remainder = divmod(remainder, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        uptime = f"{days}d {hours:02d}h {minutes:02d}m {seconds:02d}s"
+        users, active_subscriptions, packs, force_chats = await asyncio.gather(
+            _count(subscriptions._users),
+            _count(subscriptions._subscriptions, {"subscription_until": {"$gt": now}}),
+            _count(subscriptions._packs),
+            _count(force_subscriptions._collection),
+        )
+        subscription_mode = "ON" if await subscriptions.is_enabled() else "OFF"
+        await message.reply(
+            "╭──────────────────────────╮\n"
+            "│   📊 *FilesStore Status*   │\n"
+            "╰──────────────────────────╯\n\n"
+            "🤖 *Bot*\n"
+            f"├ Username: `@{bot.username or 'unknown'}`\n"
+            f"├ ID: `{bot.id}`\n"
+            f"├ Uptime: `{uptime}`\n"
+            f"└ Checked: `{now:%Y-%m-%d %H:%M:%S} UTC`\n\n"
+            "🔐 *Access*\n"
+            f"├ Mode: `admin-only`\n"
+            f"├ Admins: `{len(settings.admins)}`\n"
+            f"└ IDs: `{', '.join(map(str, settings.admins))}`\n\n"
+            "🗄️ *Database*\n"
+            f"├ Users recorded: `{users}`\n"
+            f"├ Active subscriptions: `{active_subscriptions}`\n"
+            f"├ Subscription mode: `{'🟢 ON' if subscription_mode == 'ON' else '🔴 OFF'}`\n"
+            f"├ Subscription catalog: `{packs}` document(s)\n"
+            f"└ Force-subscription chats: `{force_chats}`\n\n"
+            "⚙️ *Configuration*\n"
+            f"├ DB channel: `{settings.db_channel}`\n"
+            f"├ Workers: `{settings.workers}`\n"
+            f"├ Auto-delete: `{settings.auto_delete_seconds}s`\n"
+            f"├ Protect content: `{'🟢 ON' if settings.protect_content else '🔴 OFF'}`\n"
+            f"└ Health port: `{settings.port}`"
+        )
 
     @app.on_message(filters.command("help") & filters.private & admin_only)
     async def admin_help_handler(_client: Client, message) -> None:
