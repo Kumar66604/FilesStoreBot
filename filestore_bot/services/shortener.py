@@ -12,6 +12,14 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 class ShortenerService:
     def __init__(self, database, settings) -> None:
         self._app_settings = database.app_settings
@@ -48,7 +56,7 @@ class ShortenerService:
         document = await self._subscriptions.find_one(
             {"_id": user_id}, {"shortener_verified_until": 1}
         )
-        expiry = document.get("shortener_verified_until") if document else None
+        expiry = _as_utc(document.get("shortener_verified_until")) if document else None
         return bool(expiry and expiry > _utc_now())
 
     async def is_exempt(self, user_id: int, admin_ids: list[int]) -> bool:
@@ -57,7 +65,7 @@ class ShortenerService:
         document = await self._subscriptions.find_one(
             {"_id": user_id}, {"subscription_until": 1}
         )
-        expiry = document.get("subscription_until") if document else None
+        expiry = _as_utc(document.get("subscription_until")) if document else None
         return bool(expiry and expiry > _utc_now())
 
     async def create_short_verification(self, user_id: int, bot_username: str) -> str:
