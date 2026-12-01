@@ -130,9 +130,9 @@ def register_admin_handlers(
         )
         subscription_mode = "ON" if await subscriptions.is_enabled() else "OFF"
         await message.reply(
-            "╭─────────────────────╮\n"
-            "│ *FilesStore Status* │\n"
-            "╰─────────────────────╯\n\n"
+            "\u256d\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256e\n"
+            "\u2502    FilesStore Status    \u2502\n"
+            "\u2570\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256f\n\n"
             "🤖 *Bot*\n"
             f"├ Username: `@{bot.username or 'unknown'}`\n"
             f"├ ID: `{bot.id}`\n"
