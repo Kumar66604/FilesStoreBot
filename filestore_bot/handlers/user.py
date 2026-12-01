@@ -12,6 +12,7 @@ from ..services.files import FileService
 from ..services.force_subscriptions import ForceSubscriptionService
 from ..services.links import LinkService
 from ..services.subscriptions import SubscriptionService
+from ..services.shortener import ShortenerService
 
 
 def register_user_handlers(
@@ -22,6 +23,7 @@ def register_user_handlers(
     files: FileService,
     subscriptions: SubscriptionService,
     force_subscriptions: ForceSubscriptionService,
+    shortener: ShortenerService,
 ) -> None:
     async def require_force_subscription(client: Client, message) -> bool:
         if message.from_user.id in settings.admins or await force_subscriptions.is_allowed(client, message.from_user.id):
@@ -53,6 +55,12 @@ def register_user_handlers(
         )
         if not await require_force_subscription(client, message):
             return
+        if len(message.command) >= 2 and message.command[1].startswith("sv_"):
+            if await shortener.consume_challenge(message.from_user.id, message.command[1][3:]):
+                await message.reply("Verification completed. Please open the original file link again.")
+            else:
+                await message.reply("This verification link is invalid or expired.")
+            return
         if len(message.command) < 2:
             await message.reply(
                 f"Welcome to FilesStore, {message.from_user.first_name}!\n\n"
@@ -75,6 +83,32 @@ def register_user_handlers(
                 reply_markup=await _pack_keyboard(subscriptions),
             )
             return
+        if not await shortener.is_exempt(message.from_user.id, settings.admins):
+            short_config = await shortener.get_config()
+            if short_config["enabled"] and not await shortener.has_valid_verification(message.from_user.id):
+                try:
+                    verification_url = await shortener.create_short_verification(
+                        message.from_user.id, settings.bot_username
+                    )
+                except Exception as error:
+                    for admin_id in settings.admins:
+                        try:
+                            await client.send_message(
+                                admin_id,
+                                f"VPLINK failed for user `{message.from_user.id}`.\n"
+                                f"The current request was allowed through.\nError: `{error}`",
+                            )
+                        except Exception:
+                            pass
+                else:
+                    await message.reply(
+                        "Please bypass the shortener link to continue. After verification, "
+                        "open the original file link again.",
+                        reply_markup=InlineKeyboardMarkup(
+                            [[InlineKeyboardButton("Verify access", url=verification_url)]]
+                        ),
+                    )
+                    return
         sent = await files.deliver(client, settings.db_channel, message.chat.id, first, last)
         if not sent:
             await message.reply("Files not found.")

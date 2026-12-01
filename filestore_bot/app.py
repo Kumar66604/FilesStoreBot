@@ -11,6 +11,7 @@ from .services.files import FileService
 from .services.force_subscriptions import ForceSubscriptionService
 from .services.links import LinkService
 from .services.subscriptions import SubscriptionService
+from .services.shortener import ShortenerService
 from .state import BatchState
 
 
@@ -33,9 +34,10 @@ def create_app_with_services(settings: Settings) -> tuple[Client, Client, Subscr
     links = LinkService(settings)
     files = FileService(settings)
     subscriptions = SubscriptionService(database, settings)
+    shortener = ShortenerService(database, settings)
     force_subscriptions = ForceSubscriptionService(database)
-    register_user_handlers(app, settings, users, links, files, subscriptions, force_subscriptions)
-    register_admin_handlers(app, settings, links, files, BatchState(), subscriptions, force_subscriptions)
+    register_user_handlers(app, settings, users, links, files, subscriptions, force_subscriptions, shortener)
+    register_admin_handlers(app, settings, links, files, BatchState(), subscriptions, force_subscriptions, shortener)
     payment_app = Client(
         "filestore-payment",
         api_id=settings.api_id,

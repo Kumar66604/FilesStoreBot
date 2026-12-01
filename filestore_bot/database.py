@@ -17,6 +17,7 @@ class Database:
     upi_accounts: AsyncIOMotorCollection
     app_settings: AsyncIOMotorCollection
     force_subscriptions: AsyncIOMotorCollection
+    shortener_challenges: AsyncIOMotorCollection
 
 
 def create_database(settings: Settings) -> Database:
@@ -31,4 +32,5 @@ def create_database(settings: Settings) -> Database:
         upi_accounts=database.upi_accounts,
         app_settings=database.app_settings,
         force_subscriptions=database.force_subscriptions,
+        shortener_challenges=database.shortener_challenges,
     )

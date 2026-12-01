@@ -13,6 +13,7 @@ from ..services.files import FileService
 from ..services.force_subscriptions import ForceSubscriptionService
 from ..services.links import LinkService
 from ..services.subscriptions import SubscriptionService
+from ..services.shortener import ShortenerService
 from ..state import BatchState
 
 
@@ -99,6 +100,7 @@ def register_admin_handlers(
     state: BatchState,
     subscriptions: SubscriptionService,
     force_subscriptions: ForceSubscriptionService,
+    shortener: ShortenerService,
 ) -> None:
     admin_only = filters.user(settings.admins)
     started_at = time.monotonic()
@@ -331,6 +333,48 @@ def register_admin_handlers(
             else "Subscription mode disabled. All users can download without payment checks."
         )
 
+    @app.on_message(filters.command("shortmode") & filters.private & admin_only)
+    async def shortener_mode_handler(_client: Client, message) -> None:
+        if len(message.command) < 2 or message.command[1].lower() not in {"on", "off", "status"}:
+            await message.reply("Usage: /shortmode on|off|status")
+            return
+        action = message.command[1].lower()
+        if action == "status":
+            config = await shortener.get_config()
+            await message.reply(
+                f"Shortener mode: {'ON' if config['enabled'] else 'OFF'}\n"
+                f"Verification duration: {config['hours']} hour(s)\n"
+                f"API key: {'configured' if config['api_key'] else 'not configured'}"
+            )
+            return
+        await shortener.set_enabled(action == "on")
+        await message.reply(f"Shortener mode {'enabled' if action == 'on' else 'disabled'}.")
+
+    @app.on_message(filters.command("shortapi") & filters.private & admin_only)
+    async def shortener_api_handler(client: Client, message) -> None:
+        if len(message.command) < 2 or not message.command[1].strip():
+            await message.reply("Usage: /shortapi YOUR_VPLINK_API_KEY")
+            return
+        await shortener.set_api_key(message.command[1].strip())
+        try:
+            await message.delete()
+        except Exception:
+            pass
+        await client.send_message(message.from_user.id, "VPLINK API key saved securely.")
+
+    @app.on_message(filters.command("shorttime") & filters.private & admin_only)
+    async def shortener_time_handler(_client: Client, message) -> None:
+        if len(message.command) < 2:
+            await message.reply("Usage: /shorttime HOURS")
+            return
+        try:
+            hours = int(message.command[1])
+            await shortener.set_hours(hours)
+        except (ValueError, TypeError) as error:
+            await message.reply(str(error))
+            return
+        await message.reply(f"Shortener verification duration set to {hours} hour(s).")
+
     @app.on_message(filters.command("addforce") & filters.private & admin_only)
     async def add_force_handler(client: Client, message) -> None:
         if len(message.command) < 3:
@@ -506,6 +550,9 @@ def register_admin_handlers(
                 "broadcast",
                 "link",
                 "submode",
+                "shortmode",
+                "shortapi",
+                "shorttime",
                 "addforce",
                 "listforce",
                 "delforce",
