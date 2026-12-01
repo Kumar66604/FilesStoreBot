@@ -101,7 +101,14 @@ def register_admin_handlers(
 
     async def _count(collection, *args, **kwargs) -> int | str:
         try:
-            return await collection.count_documents(*args, **kwargs)
+            # Motor/PyMongo requires a filter, even for an unfiltered count.
+            return await collection.count_documents(args[0] if args else {}, **kwargs)
+        except Exception as error:
+            return f"unavailable ({type(error).__name__})"
+
+    async def _pack_count() -> int | str:
+        try:
+            return len(await subscriptions.list_packs())
         except Exception as error:
             return f"unavailable ({type(error).__name__})"
 
@@ -116,16 +123,16 @@ def register_admin_handlers(
         minutes, seconds = divmod(remainder, 60)
         uptime = f"{days}d {hours:02d}h {minutes:02d}m {seconds:02d}s"
         users, active_subscriptions, packs, force_chats = await asyncio.gather(
-            _count(subscriptions._users),
+            _count(subscriptions._users, {"_id": {"$type": "number"}}),
             _count(subscriptions._subscriptions, {"subscription_until": {"$gt": now}}),
-            _count(subscriptions._packs),
+            _pack_count(),
             _count(force_subscriptions._collection),
         )
         subscription_mode = "ON" if await subscriptions.is_enabled() else "OFF"
         await message.reply(
-            "╭──────────────────────────╮\n"
-            "│   📊 *FilesStore Status*   │\n"
-            "╰──────────────────────────╯\n\n"
+            "╭───────────────────────╮\n"
+            "│ *FilesStore Status*   │\n"
+            "╰───────────────────────╯\n\n"
             "🤖 *Bot*\n"
             f"├ Username: `@{bot.username or 'unknown'}`\n"
             f"├ ID: `{bot.id}`\n"
