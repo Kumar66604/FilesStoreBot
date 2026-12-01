@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timezone
 
 from pyrogram import Client, filters
+from pyrogram.errors import FloodWait
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from ..config import Settings
@@ -38,7 +39,9 @@ def _admin_help_keyboard(active: str = "home") -> InlineKeyboardMarkup:
         ],
     ]
     if active != "home":
-        buttons.append([InlineKeyboardButton("Admin home", callback_data="adminhelp:home")])
+        buttons.append(
+            [InlineKeyboardButton("Admin home", callback_data="adminhelp:home")]
+        )
     return InlineKeyboardMarkup(buttons)
 
 
@@ -47,7 +50,8 @@ def _admin_help_text(section: str) -> str:
         "home": (
             "FilesStore Admin\n\n"
             "Use the sections below to manage files, plans, payments, and access.\n\n"
-            "Admins bypass free-file limits and subscription checks."
+            "Admins bypass free-file limits and subscription checks.\n\n"
+            "Use `/broadcast` to send a text or replied-to message to recorded users."
         ),
         "files": (
             "File tools\n\n"
@@ -130,8 +134,8 @@ def register_admin_handlers(
         )
         subscription_mode = "ON" if await subscriptions.is_enabled() else "OFF"
         await message.reply(
-           "    FilesStore Status    \n"
-           "🤖 *Bot*\n"
+            "    FilesStore Status    \n\n"
+            "🤖 *Bot*\n"
             f"├ Username: `@{bot.username or 'unknown'}`\n"
             f"├ ID: `{bot.id}`\n"
             f"├ Uptime: `{uptime}`\n"
@@ -153,11 +157,64 @@ def register_admin_handlers(
             f"└ Health port: `{settings.port}`"
         )
 
+    @app.on_message(filters.command("broadcast") & filters.private & admin_only)
+    async def broadcast_handler(client: Client, message) -> None:
+        """Broadcast text or a replied-to message to recorded users."""
+        source = message.reply_to_message
+        text = " ".join(message.command[1:]).strip()
+        if source is None and not text:
+            await message.reply(
+                "Usage:\n"
+                "• `/broadcast Your message`\n"
+                "• Reply to a text or media message with `/broadcast`"
+            )
+            return
+
+        user_ids = []
+        async for user in subscriptions._users.find({"_id": {"$type": "number"}}, {"_id": 1}):
+            user_ids.append(int(user["_id"]))
+        if not user_ids:
+            await message.reply("No recorded users are available for broadcasting.")
+            return
+
+        await message.reply(f"Broadcast started for `{len(user_ids)}` recorded user(s).")
+        sent = failed = 0
+        for user_id in user_ids:
+            try:
+                if source is not None:
+                    await source.copy(user_id)
+                else:
+                    await client.send_message(user_id, text)
+                sent += 1
+            except FloodWait as error:
+                await asyncio.sleep(error.value)
+                try:
+                    if source is not None:
+                        await source.copy(user_id)
+                    else:
+                        await client.send_message(user_id, text)
+                    sent += 1
+                except Exception:
+                    failed += 1
+            except Exception:
+                failed += 1
+            await asyncio.sleep(0.05)
+        await message.reply(
+            "Broadcast completed\n\n"
+            f"✅ Sent: `{sent}`\n"
+            f"❌ Failed: `{failed}`\n"
+            f"👥 Total: `{len(user_ids)}`"
+        )
+
     @app.on_message(filters.command("help") & filters.private & admin_only)
     async def admin_help_handler(_client: Client, message) -> None:
-        await message.reply(_admin_help_text("home"), reply_markup=_admin_help_keyboard())
+        await message.reply(
+            _admin_help_text("home"), reply_markup=_admin_help_keyboard()
+        )
 
-    @app.on_callback_query(filters.regex(r"^adminhelp:(home|files|plans|upi|access)$") & admin_only)
+    @app.on_callback_query(
+        filters.regex(r"^adminhelp:(home|files|plans|upi|access)$") & admin_only
+    )
     async def admin_help_section_handler(_client: Client, query) -> None:
         section = query.matches[0].group(1)
         await query.answer()
@@ -183,15 +240,20 @@ def register_admin_handlers(
         except (ValueError, TypeError) as error:
             await message.reply(f"Could not add pack: {error}")
             return
-        await message.reply(f"Pack added: `{pack['id']}` - {pack['name']}, {pack['days']} days, {pack['stars']} Stars")
+        await message.reply(
+            f"Pack added: `{pack['id']}` - {pack['name']}, {pack['days']} days, {pack['stars']} Stars"
+        )
 
     @app.on_message(filters.command("listpacks") & filters.private & admin_only)
     async def list_packs_handler(_client: Client, message) -> None:
         packs = await subscriptions.list_packs()
-        await message.reply("Subscription packs:\n" + "\n".join(
-            f"- `{pack['id']}`: {pack['name']} | {pack['days']} days | {pack['stars']} Stars | Rs {pack['upi_amount']}"
-            for pack in packs
-        ))
+        await message.reply(
+            "Subscription packs:\n"
+            + "\n".join(
+                f"- `{pack['id']}`: {pack['name']} | {pack['days']} days | {pack['stars']} Stars | Rs {pack['upi_amount']}"
+                for pack in packs
+            )
+        )
 
     @app.on_message(filters.command("delpack") & filters.private & admin_only)
     async def delete_pack_handler(_client: Client, message) -> None:
@@ -219,7 +281,9 @@ def register_admin_handlers(
         except ValueError as error:
             await message.reply(f"Could not add UPI account: {error}")
             return
-        await message.reply(f"UPI account added: `{account['id']}` - {account['label']}")
+        await message.reply(
+            f"UPI account added: `{account['id']}` - {account['label']}"
+        )
 
     @app.on_message(filters.command("listupi") & filters.private & admin_only)
     async def list_upi_handler(_client: Client, message) -> None:
@@ -227,9 +291,13 @@ def register_admin_handlers(
         if not accounts:
             await message.reply("No UPI accounts configured.")
             return
-        await message.reply("UPI accounts:\n" + "\n".join(
-            f"- `{account['id']}`: {account['label']} - `{account['upi_id']}`" for account in accounts
-        ))
+        await message.reply(
+            "UPI accounts:\n"
+            + "\n".join(
+                f"- `{account['id']}`: {account['label']} - `{account['upi_id']}`"
+                for account in accounts
+            )
+        )
 
     @app.on_message(filters.command("delupi") & filters.private & admin_only)
     async def delete_upi_handler(_client: Client, message) -> None:
@@ -237,11 +305,17 @@ def register_admin_handlers(
             await message.reply("Usage: /delupi ID")
             return
         deleted = await subscriptions.delete_upi_account(message.command[1].lower())
-        await message.reply("UPI account deleted." if deleted else "UPI account ID not found.")
+        await message.reply(
+            "UPI account deleted." if deleted else "UPI account ID not found."
+        )
 
     @app.on_message(filters.command("submode") & filters.private & admin_only)
     async def subscription_mode_handler(_client: Client, message) -> None:
-        if len(message.command) < 2 or message.command[1].lower() not in {"on", "off", "status"}:
+        if len(message.command) < 2 or message.command[1].lower() not in {
+            "on",
+            "off",
+            "status",
+        }:
             await message.reply("Usage: /submode on|off|status")
             return
         action = message.command[1].lower()
@@ -265,7 +339,10 @@ def register_admin_handlers(
         try:
             chat_id = int(message.command[1])
             force = await force_subscriptions.add(
-                client, chat_id, message.command[2].lower(), " ".join(message.command[3:])
+                client,
+                chat_id,
+                message.command[2].lower(),
+                " ".join(message.command[3:]),
             )
         except (ValueError, TypeError) as error:
             await message.reply(f"Could not configure force subscription: {error}")
@@ -277,7 +354,9 @@ def register_admin_handlers(
             )
             return
         mode_text = "membership" if force["mode"] == "join" else "join request approval"
-        await message.reply(f"Force subscription saved for {force['title']} ({mode_text}).\n{force['link']}")
+        await message.reply(
+            f"Force subscription saved for {force['title']} ({mode_text}).\n{force['link']}"
+        )
 
     @app.on_message(filters.command("listforce") & filters.private & admin_only)
     async def list_force_handler(_client: Client, message) -> None:
@@ -285,10 +364,13 @@ def register_admin_handlers(
         if not forces:
             await message.reply("No force-subscription chats are configured.")
             return
-        await message.reply("Force-subscription chats:\n" + "\n".join(
-            f"- `{force['chat_id']}` {force['title']} | {force['mode']} | {force['link']}"
-            for force in forces
-        ))
+        await message.reply(
+            "Force-subscription chats:\n"
+            + "\n".join(
+                f"- `{force['chat_id']}` {force['title']} | {force['mode']} | {force['link']}"
+                for force in forces
+            )
+        )
 
     @app.on_message(filters.command("delforce") & filters.private & admin_only)
     async def delete_force_handler(_client: Client, message) -> None:
@@ -300,7 +382,11 @@ def register_admin_handlers(
         except ValueError:
             await message.reply("CHAT_ID must be a number.")
             return
-        await message.reply("Force subscription removed." if await force_subscriptions.remove(chat_id) else "Chat ID not found.")
+        await message.reply(
+            "Force subscription removed."
+            if await force_subscriptions.remove(chat_id)
+            else "Chat ID not found."
+        )
 
     @app.on_message(filters.command("approve") & filters.private & admin_only)
     async def approve_upi_handler(client: Client, message) -> None:
@@ -322,8 +408,13 @@ def register_admin_handlers(
             return
         expiry = await subscriptions.activate(user_id, "upi", pack["days"])
         await subscriptions.clear_upi_pending(user_id)
-        await client.send_message(user_id, f"UPI payment approved ✅\nYour subscription is active until {expiry:%Y-%m-%d %H:%M} UTC.")
-        await message.reply(f"Subscription activated for `{user_id}` until {expiry:%Y-%m-%d %H:%M} UTC.")
+        await client.send_message(
+            user_id,
+            f"UPI payment approved ✅\nYour subscription is active until {expiry:%Y-%m-%d %H:%M} UTC.",
+        )
+        await message.reply(
+            f"Subscription activated for `{user_id}` until {expiry:%Y-%m-%d %H:%M} UTC."
+        )
 
     @app.on_message(filters.command("cancelsub") & filters.private & admin_only)
     async def cancel_subscription_handler(client: Client, message) -> None:
@@ -349,19 +440,25 @@ def register_admin_handlers(
     async def link_reply_handler(client: Client, message) -> None:
         source = message.reply_to_message
         if source is None:
-            await message.reply("Reply /link to the text or media message you want to store.")
+            await message.reply(
+                "Reply /link to the text or media message you want to store."
+            )
             return
         stored = await files.store(source, settings.db_channel)
         await message.reply(f"Link:\n{await links.make_link(client, stored.id)}")
 
-    @app.on_callback_query(filters.regex(r"^upireview:(approve|decline):(-?\d+)$") & admin_only)
+    @app.on_callback_query(
+        filters.regex(r"^upireview:(approve|decline):(-?\d+)$") & admin_only
+    )
     async def review_upi_handler(client: Client, query) -> None:
         action, raw_user_id = query.matches[0].groups()
         user_id = int(raw_user_id)
         await query.answer()
         pending = await subscriptions.get_upi_pending(user_id)
         if not pending:
-            await query.message.edit_text(f"UPI review already completed for `{user_id}`.")
+            await query.message.edit_text(
+                f"UPI review already completed for `{user_id}`."
+            )
             return
         if action == "decline":
             await subscriptions.clear_upi_pending(user_id)
@@ -373,7 +470,9 @@ def register_admin_handlers(
             return
         pack = await subscriptions.get_pack(pending["pack_id"])
         if not pack:
-            await query.message.edit_text(f"UPI review failed for `{user_id}`: the selected pack no longer exists.")
+            await query.message.edit_text(
+                f"UPI review failed for `{user_id}`: the selected pack no longer exists."
+            )
             return
         expiry = await subscriptions.activate(user_id, "upi", pack["days"])
         await subscriptions.clear_upi_pending(user_id)
@@ -388,16 +487,33 @@ def register_admin_handlers(
     @app.on_message(filters.command("batch") & filters.private & admin_only)
     async def batch_handler(_client: Client, message) -> None:
         state.start(message.from_user.id)
-        await message.reply("Forward the FIRST message from the DB channel (or /cancel).")
+        await message.reply(
+            "Forward the FIRST message from the DB channel (or /cancel)."
+        )
 
     @app.on_message(filters.command("cancel") & filters.private & admin_only)
     async def cancel_handler(_client: Client, message) -> None:
         state.cancel(message.from_user.id)
         await message.reply("Cancelled.")
 
-    @app.on_message(filters.private & admin_only & ~filters.command([
-        "start", "help", "link", "submode", "addforce", "listforce", "delforce", "batch", "cancel",
-    ]))
+    @app.on_message(
+        filters.private
+        & admin_only
+        & ~filters.command(
+            [
+                "start",
+                "help",
+                "broadcast",
+                "link",
+                "submode",
+                "addforce",
+                "listforce",
+                "delforce",
+                "batch",
+                "cancel",
+            ]
+        )
+    )
     async def admin_message_handler(client: Client, message) -> None:
         admin_id = message.from_user.id
         pending = state.get(admin_id)
@@ -412,7 +528,9 @@ def register_admin_handlers(
                 return
             first, last = sorted((int(pending["first"]), message_id))
             state.cancel(admin_id)
-            await message.reply(f"Batch link:\n{await links.make_link(client, first, last)}")
+            await message.reply(
+                f"Batch link:\n{await links.make_link(client, first, last)}"
+            )
             return
         if message.media:
             stored = await files.store(message, settings.db_channel)
